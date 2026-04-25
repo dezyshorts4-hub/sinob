@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>X-Ray Camera</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@latest"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #000;
+      color: #0f0;
+      font-family: Arial, sans-serif;
+      overflow: hidden;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    #container {
+      position: relative;
+      flex: 1;
+      width: 100%;
+    }
+    video, canvas {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    canvas {
+      position: absolute;
+      top: 0; left: 0;
+      pointer-events: none;
+    }
+    .info {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      background: rgba(0,0,0,0.6);
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 16px;
+      z-index: 20;
+    }
+    .capture-area {
+      position: absolute;
+      bottom: 40px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 30;
+    }
+    #captureBtn {
+      width: 90px;
+      height: 90px;
+      border: 6px solid #ffffff;
+      background: transparent;
+      border-radius: 50%;
+      cursor: pointer;
+      box-shadow: 0 0 0 8px rgba(255,255,255,0.3);
+      transition: all 0.2s;
+    }
+    #captureBtn:active {
+      transform: translateX(-50%) scale(0.88);
+      box-shadow: 0 0 0 12px rgba(255,255,255,0.5);
+    }
+    #status {
+      position: absolute;
+      bottom: 160px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0,0,0,0.7);
+      padding: 10px 20px;
+      border-radius: 30px;
+      font-size: 18px;
+      white-space: nowrap;
+      opacity: 0;
+      transition: opacity 0.4s;
+      z-index: 30;
+    }
+    .xray-icon {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      width: 50px;
+      height: 50px;
+      z-index: 20;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="container">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="canvas"></canvas>
+
+    <!-- Chap yuqori burchakdagi X-Ray ikonkasi -->
+    <img src="https://cdn2.iconfinder.com/data/icons/apple-inspire-white/100/Apple-75-1024.png" 
+         class="xray-icon" alt="X-Ray">
+
+    <div class="info" id="info"></div>
+    <div id="status">Rasm saqlandi! 📸</div>
+
+    <!-- Pastdagi dumaloq tugma -->
+    <div class="capture-area">
+      <button id="captureBtn"></button>
+    </div>
+  </div>
+
+  <script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const infoEl = document.getElementById('info');
+    const statusEl = document.getElementById('status');
+    const captureBtn = document.getElementById('captureBtn');
+
+    let model = null;
+
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "environment", width: 1280, height: 720 }
+        });
+        video.srcObject = stream;
+        video.onloadedmetadata = () => {
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+        };
+      } catch (err) {
+        infoEl.textContent = "Kameraga ruxsat bering!";
+      }
+    }
+
+    async function loadModel() {
+      infoEl.textContent = "";
+      model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+      infoEl.textContent = "";
+      detectLoop();
+    }
+
+    async function detectLoop() {
+      if (!model) return;
+
+      const predictions = await model.detect(video, 6);
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      let personCount = 0, carCount = 0;
+
+      predictions.forEach(pred => {
+        const [x, y, w, h] = pred.bbox;
+        const label = pred.class;
+
+        if (label === "person" || label === "car") {
+          const color = label === "person" ? "#00ff00" : "#ffff00";
+
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 5;
+          ctx.strokeRect(x, y, w, h);
+
+          ctx.fillStyle = color;
+          ctx.font = "bold 19px Arial";
+          ctx.fillText(`${label.toUpperCase()}`, x + 8, y - 10);
+
+          if (label === "person") personCount++;
+          else if (label === "car") carCount++;
+        }
+      });
+
+      if (personCount + carCount > 0) {
+        infoEl.textContent = `Inson: ${personCount} | Mashina: ${carCount}`;
+      }
+
+      requestAnimationFrame(detectLoop);
+    }
+
+    // Rasm saqlash
+    captureBtn.addEventListener('click', () => {
+      const link = document.createElement('a');
+      const time = new Date().toISOString().slice(0,19).replace(/:/g, '-');
+      link.download = `xray-${time}.png`;
+      link.href = canvas.toDataURL('image/png', 0.95);
+      link.click();
+
+      // Status ko‘rsatish
+      statusEl.style.opacity = "1";
+      setTimeout(() => {
+        statusEl.style.opacity = "0";
+      }, 1800);
+    });
+
+    // Ishga tushirish
+    window.onload = async () => {
+      await startCamera();
+      await loadModel();
+    };
+  </script>
+</body>
+</html>
